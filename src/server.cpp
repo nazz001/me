@@ -14,6 +14,12 @@
 #include <unistd.h>
 #include <thread>
 #include <atomic>
+#include <queue>                 // WHY: FIFO storage
+#include <mutex>                 // WHY: mutual exclusion for queue
+#include <condition_variable>    // WHY: block/wake consumers
+#include <future>                // WHY: return results from workers to clients
+#include <memory>                // WHY: smart pointers for globals
+
 
 // send one line (with trailing \n)
 static bool send_line(int fd, const std::string& s) {
@@ -37,6 +43,70 @@ static bool recv_line(int fd, std::string& out) {
 }
 
 // per-connection handler (AUTH -> command loop -> close)
+
+// WHY: Represents one command to execute and a way to send back the reply.
+struct Job {
+    std::string line;              // the command line (e.g., "WRITE a hello")
+    MemFS* fs;                     // per-connection filesystem to operate on
+    std::string persist_file;      // per-user persistence path
+    std::promise<std::string> done;// worker fulfills with the reply line(s)
+    // NOTE: For multi-line replies like LS, we'll later extend this to vector<string>
+};
+
+
+template <typename T>
+class BlockingQueue {
+public:
+    // push a new item into the queue
+
+
+
+
+    void push(T item) {
+        std::lock_guard<std::mutex> lk(m_);  // lock for thread safety
+        if (closed_) return;                 // if queue closed, ignore
+        q_.push(std::move(item));            // put item into FIFO queue
+        cv_.notify_one();                    // wake up one waiting consumer
+    }
+
+    // pop one item from the queue; blocks if empty
+    // returns false if queue is closed AND drained
+    bool pop(T& out) {
+        std::unique_lock<std::mutex> lk(m_); // lock with unique_lock (needed for cv_.wait)
+        // wait until queue not empty OR closed
+        cv_.wait(lk, [this]{ return closed_ || !q_.empty(); });
+
+        if (q_.empty()) return false;        // queue closed and drained
+        out = std::move(q_.front());         // move item out
+        q_.pop();                            // remove from queue
+        return true;                         // success
+    }
+
+    // close the queue: no new pushes, wake all waiting threads
+    void close() {
+        std::lock_guard<std::mutex> lk(m_);
+        closed_ = true;                      // mark as closed
+        cv_.notify_all();                    // wake all waiting consumers
+    }
+
+    // check if queue is empty
+    bool empty() const {
+        std::lock_guard<std::mutex> lk(m_);
+        return q_.empty();
+    }
+
+private:
+    mutable std::mutex m_;                   // protects queue + closed flag
+    std::condition_variable cv_;             // used to block/wake consumers
+    std::queue<T> q_;                        // FIFO queue
+    bool closed_ = false;                    // marks if queue has been closed
+};
+
+
+// global job queue pointer; will be created when we start workers
+static std::unique_ptr<BlockingQueue<Job>> g_job_queue;
+
+
 static void handle_client(int cli) {
     // greeting + AUTH
     send_line(cli, "OK memFS ready. Use: AUTH <password>");
@@ -121,6 +191,30 @@ static void handle_client(int cli) {
 // active client counter
 static std::atomic<int> current_clients{0};
 
+
+static std::vector<std::thread> g_workers;  // holds worker threads
+static std::atomic<bool> g_running(true);   // tells workers to keep running
+
+
+
+// Worker thread entry point: keep popping jobs until queue is closed
+void worker_thread() {
+    while (g_running.load()) {                      // keep running while server is on
+        Job job;                                    // local Job to receive work
+        if (!g_job_queue->pop(job)) {               // pop blocks; returns false if closed+drained
+            break;                                  // queue is closed and empty -> exit thread
+        }
+
+        // For NOW we just echo a placeholder result so you can see end-to-end.
+        // In the next step, we will execute the real command here.
+        std::string result = "OK (worker received: " + job.line + ")";
+
+        job.done.set_value(result);                 // deliver result back to the client thread
+    }
+}
+
+
+
 int main(int argc, char** argv) {
     // config: defaults, then parse flags
     int max_clients = 5;
@@ -146,6 +240,20 @@ int main(int argc, char** argv) {
 
 
     }
+        // ensure the job queue exists before starting workers
+g_job_queue = std::make_unique<BlockingQueue<Job>>();  // create the global queue
+
+if (workers <= 0) {                                    // if not specified, pick a sane default
+    workers = 1;                                       // keep it minimal for now
+}
+
+g_workers.reserve(static_cast<size_t>(workers));       // reserve space in vector
+
+for (int i = 0; i < workers; ++i) {                    // start N worker threads
+    g_workers.emplace_back(worker_thread);             // each thread runs worker_thread()
+}
+
+
 
     // create socket, bind 0.0.0.0:port, listen
     int srv = socket(AF_INET, SOCK_STREAM, 0);
@@ -189,5 +297,16 @@ int main(int argc, char** argv) {
 
     // (unreachable in this minimal version)
     close(srv);
+
+    // graceful worker shutdown
+    g_running.store(false);            // tell workers to stop looping
+    g_job_queue->close();              // unblock any waiting pop() calls
+
+    for (size_t i = 0; i < g_workers.size(); ++i) {  // join all worker threads
+        if (g_workers[i].joinable()) {
+            g_workers[i].join();
+        }
+    }
+
     return 0;
 }
