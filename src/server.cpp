@@ -45,14 +45,21 @@ static bool recv_line(int fd, std::string& out) {
 // per-connection handler (AUTH -> command loop -> close)
 
 // WHY: Represents one command to execute and a way to send back the reply.
-struct Job {
-    std::string line;              // the command line (e.g., "WRITE a hello")
-    MemFS* fs;                     // per-connection filesystem to operate on
-    std::string persist_file;      // per-user persistence path
-    std::promise<std::string> done;// worker fulfills with the reply line(s)
-    // NOTE: For multi-line replies like LS, we'll later extend this to vector<string>
-};
+// struct Job {
+//     std::string line;              // the command line (e.g., "WRITE a hello")
+//     MemFS* fs;                     // per-connection filesystem to operate on
+//     std::string persist_file;      // per-user persistence path
+//     std::promise<std::string> done;// worker fulfills with the reply line(s)
+//     // NOTE: For multi-line replies like LS, we'll later extend this to vector<string>
+// };
 
+// WHY: Represents one command to execute and a way to send back the reply(s).
+struct Job {
+    std::string line;                      // the command line (e.g., "WRITE a hello")
+    MemFS* fs;                             // per-connection filesystem to operate on
+    std::string persist_file;              // per-user persistence path
+    std::promise<std::vector<std::string>> done; // worker fulfills with reply lines
+};
 
 template <typename T>
 class BlockingQueue {
@@ -125,65 +132,102 @@ static void handle_client(int cli) {
     else                       send_line(cli, "OK new user");
 
     // command loop
-    while (true) {
-        if (!recv_line(cli, line)) break;
-        std::istringstream iss(line);
-        std::string c; iss >> c;
+    // while (true) {
+    //     if (!recv_line(cli, line)) break;
+    //     std::istringstream iss(line);
+    //     std::string c; iss >> c;
 
-        if (c == "CREATE") {
-            std::string fn; bool any=false;
-            while (iss >> fn) {
-                any = true;
-                if (fs.create(fn)) send_line(cli, "OK file created: " + fn);
-                else               send_line(cli, "ERR file exists: " + fn);
-            }
-            if (!any) send_line(cli, "ERR usage: CREATE <file1> [file2 ...]");
-        }
-        else if (c == "WRITE") {
-            std::string fn; iss >> fn;
-            std::string payload; std::getline(iss, payload);
-            if (!payload.empty() && payload[0]==' ') payload.erase(0,1);
-            if (fn.empty()) { send_line(cli, "ERR usage: WRITE <file> <text>"); continue; }
-            if (fs.write(fn, payload)) send_line(cli, "OK written to " + fn);
-            else                       send_line(cli, "ERR no such file: " + fn);
-        }
-        else if (c == "READ") {
-            std::string fn; iss >> fn;
-            if (fn.empty()) { send_line(cli, "ERR usage: READ <file>"); continue; }
-            auto [ok, data] = fs.read(fn);
-            if (ok) send_line(cli, "OK \"" + data + "\"");
-            else    send_line(cli, "ERR no such file: " + fn);
-        }
-        else if (c == "DELETE") {
-            std::string fn; iss >> fn;
-            if (fn.empty()) { send_line(cli, "ERR usage: DELETE <file>"); continue; }
-            if (fs.remove(fn)) send_line(cli, "OK deleted " + fn);
-            else               send_line(cli, "ERR no such file: " + fn);
-        }
-        else if (c == "LS") {
-            std::string opt; bool longfmt=false;
-            if (iss >> opt) longfmt = (opt=="-l" || opt=="--long");
-            auto list = fs.ls(longfmt);
-            if (list.empty()) send_line(cli, "(no files)");
-            else for (auto &e : list) send_line(cli, e);
-        }
-        else if (c == "EXIT") {
-            std::string opt; iss >> opt;
-            if (opt == "--persist") {
-                if (fs.save(persist_file)) send_line(cli, "OK persisted, bye");
-                else                       send_line(cli, "ERR persist failed, bye");
-            } else {
-                send_line(cli, "bye");
-            }
+    //     if (c == "CREATE") {
+    //         std::string fn; bool any=false;
+    //         while (iss >> fn) {
+    //             any = true;
+    //             if (fs.create(fn)) send_line(cli, "OK file created: " + fn);
+    //             else               send_line(cli, "ERR file exists: " + fn);
+    //         }
+    //         if (!any) send_line(cli, "ERR usage: CREATE <file1> [file2 ...]");
+    //     }
+    //     else if (c == "WRITE") {
+    //         std::string fn; iss >> fn;
+    //         std::string payload; std::getline(iss, payload);
+    //         if (!payload.empty() && payload[0]==' ') payload.erase(0,1);
+    //         if (fn.empty()) { send_line(cli, "ERR usage: WRITE <file> <text>"); continue; }
+    //         if (fs.write(fn, payload)) send_line(cli, "OK written to " + fn);
+    //         else                       send_line(cli, "ERR no such file: " + fn);
+    //     }
+    //     else if (c == "READ") {
+    //         std::string fn; iss >> fn;
+    //         if (fn.empty()) { send_line(cli, "ERR usage: READ <file>"); continue; }
+    //         auto [ok, data] = fs.read(fn);
+    //         if (ok) send_line(cli, "OK \"" + data + "\"");
+    //         else    send_line(cli, "ERR no such file: " + fn);
+    //     }
+    //     else if (c == "DELETE") {
+    //         std::string fn; iss >> fn;
+    //         if (fn.empty()) { send_line(cli, "ERR usage: DELETE <file>"); continue; }
+    //         if (fs.remove(fn)) send_line(cli, "OK deleted " + fn);
+    //         else               send_line(cli, "ERR no such file: " + fn);
+    //     }
+    //     else if (c == "LS") {
+    //         std::string opt; bool longfmt=false;
+    //         if (iss >> opt) longfmt = (opt=="-l" || opt=="--long");
+    //         auto list = fs.ls(longfmt);
+    //         if (list.empty()) send_line(cli, "(no files)");
+    //         else for (auto &e : list) send_line(cli, e);
+    //     }
+    //     else if (c == "EXIT") {
+    //         std::string opt; iss >> opt;
+    //         if (opt == "--persist") {
+    //             if (fs.save(persist_file)) send_line(cli, "OK persisted, bye");
+    //             else                       send_line(cli, "ERR persist failed, bye");
+    //         } else {
+    //             send_line(cli, "bye");
+    //         }
+    //         break;
+    //     }
+    //     else if (c.empty()) {
+    //         // ignore empty line
+    //     }
+    //     else {
+    //         send_line(cli, "ERR unknown command");
+    //     }
+    // }
+    while (true) {
+    if (!recv_line(cli, line)) break;        // client disconnected
+
+    // 1) Prepare a Job with this line + context
+    Job j;
+    j.line = line;                           // the raw command line
+    j.fs = &fs;                              // use this client's MemFS instance
+    j.persist_file = persist_file;           // per-user persistence path
+
+    // 2) Create a promise/future pair and move the promise into the job
+    std::promise<std::vector<std::string>> p;
+    std::future<std::vector<std::string>> f = p.get_future();
+    j.done = std::move(p);                   // move promise into the job
+
+    // 3) Enqueue the job for workers to process
+    g_job_queue->push(std::move(j));
+
+    // 4) Wait for the worker's replies
+    std::vector<std::string> replies = f.get();
+
+    // 5) Send each reply line to the client
+    for (size_t i = 0; i < replies.size(); ++i) {
+        send_line(cli, replies[i]);
+    }
+
+    // 6) If this was an EXIT command, close this client connection
+    //    We check the original line to avoid edge cases.
+    {
+        std::istringstream tmp(line);
+        std::string c0; tmp >> c0;
+        if (c0 == "EXIT") {
             break;
         }
-        else if (c.empty()) {
-            // ignore empty line
-        }
-        else {
-            send_line(cli, "ERR unknown command");
-        }
     }
+}
+
+
 
     close(cli);
 }
@@ -198,19 +242,100 @@ static std::atomic<bool> g_running(true);   // tells workers to keep running
 
 
 // Worker thread entry point: keep popping jobs until queue is closed
-void worker_thread() {
-    while (g_running.load()) {                      // keep running while server is on
-        Job job;                                    // local Job to receive work
-        if (!g_job_queue->pop(job)) {               // pop blocks; returns false if closed+drained
-            break;                                  // queue is closed and empty -> exit thread
+
+// WHY: Execute one command line against a MemFS and return reply lines.
+// NOTE: We detect EXIT here and still return the reply lines ("bye" or "OK persisted, bye").
+//       The client thread will decide to break if the original line started with "EXIT".
+static std::vector<std::string>
+execute_command(const std::string& line, MemFS& fs, const std::string& persist_file)
+{
+    std::vector<std::string> out;
+    std::istringstream iss(line);
+    std::string cmd; iss >> cmd;
+
+    if (cmd == "CREATE") {
+        std::string fn; bool any=false;
+        while (iss >> fn) {
+            any = true;
+            if (fs.create(fn)) out.push_back("OK file created: " + fn);
+            else               out.push_back("ERR file exists: " + fn);
         }
-
-        // For NOW we just echo a placeholder result so you can see end-to-end.
-        // In the next step, we will execute the real command here.
-        std::string result = "OK (worker received: " + job.line + ")";
-
-        job.done.set_value(result);                 // deliver result back to the client thread
+        if (!any) out.push_back("ERR usage: CREATE <file1> [file2 ...]");
     }
+    else if (cmd == "WRITE") {
+        std::string fn; iss >> fn;
+        std::string payload; std::getline(iss, payload);
+        if (!payload.empty() && payload[0]==' ') payload.erase(0,1);
+        if (fn.empty()) out.push_back("ERR usage: WRITE <file> <text>");
+        else if (fs.write(fn, payload)) out.push_back("OK written to " + fn);
+        else out.push_back("ERR no such file: " + fn);
+    }
+    else if (cmd == "READ") {
+        std::string fn; iss >> fn;
+        if (fn.empty()) out.push_back("ERR usage: READ <file>");
+        else {
+            auto result = fs.read(fn);
+            if (result.first) out.push_back("OK \"" + result.second + "\"");
+            else              out.push_back("ERR no such file: " + fn);
+        }
+    }
+    else if (cmd == "DELETE") {
+        std::string fn; iss >> fn;
+        if (fn.empty()) out.push_back("ERR usage: DELETE <file>");
+        else if (fs.remove(fn)) out.push_back("OK deleted " + fn);
+        else out.push_back("ERR no such file: " + fn);
+    }
+    else if (cmd == "LS") {
+        std::string opt; bool longfmt=false;
+        if (iss >> opt) longfmt = (opt=="-l" || opt=="--long");
+        auto list = fs.ls(longfmt);
+        if (list.empty()) out.push_back("(no files)");
+        else out.insert(out.end(), list.begin(), list.end());
+    }
+    else if (cmd == "EXIT") {
+        std::string opt; iss >> opt;
+        if (opt == "--persist") {
+            if (fs.save(persist_file)) out.push_back("OK persisted, bye");
+            else                       out.push_back("ERR persist failed, bye");
+        } else {
+            out.push_back("bye");
+        }
+    }
+    else if (cmd.empty()) {
+        // empty line: return nothing
+    }
+    else {
+        out.push_back("ERR unknown command");
+    }
+
+    return out;
+}
+
+
+void worker_thread() {
+    // while (g_running.load()) {                      // keep running while server is on
+    //     Job job;                                    // local Job to receive work
+    //     if (!g_job_queue->pop(job)) {               // pop blocks; returns false if closed+drained
+    //         break;                                  // queue is closed and empty -> exit thread
+    //     }
+
+    //     // For NOW we just echo a placeholder result so you can see end-to-end.
+    //     // In the next step, we will execute the real command here.
+    //     std::string result = "OK (worker received: " + job.line + ")";
+
+    //     job.done.set_value(result);                 // deliver result back to the client thread
+    // }
+      while (g_running.load()) {                   // keep running while server is on
+        Job job;                                 // destination for popped job
+        if (!g_job_queue->pop(job)) {            // pop blocks; false => closed and drained
+            break;                               // time to exit worker
+        }
+        // Execute the command and fulfill the promise with reply lines
+        std::vector<std::string> replies = execute_command(job.line, *job.fs, job.persist_file);
+        job.done.set_value(replies);             // hand replies back to client thread
+    }
+    
+
 }
 
 
