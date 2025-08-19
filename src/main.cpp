@@ -3,7 +3,14 @@
 #include <sstream>
 
 int main(){
+     std::string password;
+    std::cout << "Enter your password: ";
+    std::cin >> password;
   MemFS fs;
+  std::string persist_file = "persist/" + password + ".img";
+//   std::cout << "Welcome! Loaded filesystem for user: " << password << "\n";
+fs.load(persist_file);  // load if exists
+    std::cout << "Welcome! Loaded filesystem for user: " << password << "\n";
   std::string line;
   std::cout << "memfs> ";
   while(std::getline(std::cin, line)){

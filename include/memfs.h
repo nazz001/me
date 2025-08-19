@@ -45,6 +45,8 @@ public:
     // remove file with given name
     // returns true if file existed and was removed
     std::vector<std::string> ls(bool longfmt=false) const;
+    bool save(const std::string &path) const;
+    bool load(const std::string &path);
     // list files in the filesystem
     // returns vector of file names, optionally with long format
     // if longfmt is true, returns names with sizes
