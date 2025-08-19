@@ -41,8 +41,24 @@ static bool recv_line(int fd, std::string& out) {
     return true;
 }
 
-int main() {
+int main(int argc,char **argv) {
+
     // ---- listen on 127.0.0.1:4000 ----
+    int max_clients = 5;   // default
+    int port = 4000;       // default
+    for (int i = 1; i < argc; ++i) {
+        std::string a = argv[i];
+        if (a == "--max-clients" && i + 1 < argc) {
+            max_clients = std::max(1, std::atoi(argv[++i]));
+        } else if (a == "--port" && i + 1 < argc) {
+            port = std::atoi(argv[++i]);
+            if (port <= 0 || port > 65535) port = 4000;
+        } else if (a == "--help" || a == "-h") {
+            std::cout << "Usage: " << argv[0]
+                    << " [--max-clients N] [--port PORT]\n";
+            return 0;
+        }
+        }
     int srv = socket(AF_INET, SOCK_STREAM, 0);
     // create a TCP socket
 
@@ -56,7 +72,7 @@ int main() {
 // 
     sockaddr_in addr{}; addr.sin_family = AF_INET;
     // set address family to IPv4
-    addr.sin_port = htons(4000);
+    addr.sin_port = htons(port);
     // set port to 4000
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK); // 127.0.0.1
     // erver is currently listening on localhost only
@@ -66,7 +82,10 @@ int main() {
     // bind the socket to the address and port
     // listen for incoming connections, with a backlog of 1 (only one client at a
 
-    std::cout << "memfs_server: listening on 127.0.0.1:4000 (single client)\n";
+    // std::cout << "memfs_server: listening on 127.0.0.1:4000 (single client)\n";
+    std::cout << "memfs_server listening on 0.0.0.0:" << port
+          << " (single client for now, limit set to " << max_clients << ")\n";
+
 
     // ---- accept one client ----
     int cli = accept(srv, nullptr, nullptr);
