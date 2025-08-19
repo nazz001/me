@@ -154,7 +154,10 @@ bool MemFS::load(const std::string &path) {
         in.read(data.data(), size);
         // read file content as binary data
 
-        auto f = std::make_unique<File>();
+        // auto f = std::make_unique<File>();
+        // files[name] = std::make_unique<File>(name);
+        auto f = std::make_unique<File>(name);
+
         // create new File object
         // using make_unique for better performance and safety
         f->name = name;

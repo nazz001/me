@@ -6,11 +6,17 @@ int main(){
      std::string password;
     std::cout << "Enter your password: ";
     std::cin >> password;
+    std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n'); 
+    // here i was getting one problem 
+
   MemFS fs;
   std::string persist_file = "persist/" + password + ".img";
 //   std::cout << "Welcome! Loaded filesystem for user: " << password << "\n";
-fs.load(persist_file);  // load if exists
+if(fs.load(persist_file))  // load if exists
     std::cout << "Welcome! Loaded filesystem for user: " << password << "\n";
+else
+    // std::cout << "Welcome! No previous data found, starting fresh for user: " << password << "\n";
+        std::cout << "Welcome new user: " << password << " (starting with empty filesystem)\n";
   std::string line;
   std::cout << "memfs> ";
   while(std::getline(std::cin, line)){
@@ -68,8 +74,30 @@ fs.load(persist_file);  // load if exists
 
 
 
-     else if (cmd=="EXIT") break;
-    //  if break specified break it
+    else if (cmd == "EXIT") {
+    std::string arg;
+    iss >> arg;
+    if (arg == "--persist") {
+        if (fs.save(persist_file))
+            std::cout << "OK persisted, bye\n";
+        else
+            std::cout << "ERR could not persist\n";
+    }
+    break;
+}
+else if (cmd == "HELP") {
+    std::cout << "Available commands:\n"
+              << "  CREATE <file>      - create a new file\n"
+              << "  WRITE <file> <txt> - write text to a file\n"
+              << "  READ <file>        - read contents of a file\n"
+              << "  DELETE <file>      - delete a file\n"
+              << "  LS                 - list files\n"
+              << "  EXIT               - exit without saving\n"
+              << "  EXIT --persist     - save filesystem and exit\n"
+              << "  HELP               - show this message\n";
+}
+
+
     else std::cout << "unknown\n";
     // else print unknown command
     std::cout << "memfs> ";
