@@ -24,6 +24,43 @@ int main(){
 
 
     }
+    else if(cmd=="WRITE")
+    {
+        std::string fn, payload;
+    iss >> fn;
+    std::getline(iss, payload); // grab rest of line as data
+    if (!payload.empty() && payload[0] == ' ') payload.erase(0,1);
+    // remove leading space if exists
+    // write payload to file with given name
+    if (fs.write(fn, payload))
+        std::cout << "OK written to " << fn << "\n";
+    else
+        std::cout << "ERR no such file " << fn << "\n";
+        
+    }
+    else if(cmd=="READ")
+    {
+    std::string fn;
+    iss >> fn;
+    auto [ok, data] = fs.read(fn);
+    if (ok)
+        std::cout << "OK \"" << data << "\"\n";
+    else
+        std::cout << "ERR no such file " << fn << "\n";
+
+    }
+    else if (cmd == "DELETE") {
+    std::string fn;
+    iss >> fn;
+    if (fs.remove(fn))
+        std::cout << "OK deleted " << fn << "\n";
+    else
+        std::cout << "ERR no such file " << fn << "\n";
+}
+    // remove file with given name
+
+
+
      else if (cmd=="EXIT") break;
     //  if break specified break it
     else std::cout << "unknown\n";
