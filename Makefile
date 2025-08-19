@@ -1,18 +1,29 @@
 CXX = g++
 CXXFLAGS = -std=c++17 -O2 -pthread -Wall -Wextra -Iinclude
 
-SRC = $(wildcard src/*.cpp)
-OBJ = $(SRC:.cpp=.o)
+BIN_DIR = build
+CLI_BIN = $(BIN_DIR)/memfs_cli
+SRV_BIN = $(BIN_DIR)/memfs_server
+BCH_BIN = $(BIN_DIR)/bench_memfs
 
-all: memfs_cli memfs_server
+.PHONY: all clean dirs
 
-# CLI build (main.cpp + memfs.cpp)
-memfs_cli: src/main.cpp src/memfs.cpp
+all: dirs $(CLI_BIN) $(SRV_BIN) $(BCH_BIN)
+
+dirs:
+	mkdir -p $(BIN_DIR)
+
+# CLI
+$(CLI_BIN): src/main.cpp src/memfs.cpp
 	$(CXX) $(CXXFLAGS) $^ -o $@
 
-# Server build (server.cpp + memfs.cpp)
-memfs_server: src/server.cpp src/memfs.cpp
+# Server (drop threadpool.cpp if unused)
+$(SRV_BIN): src/server.cpp src/memfs.cpp
+	$(CXX) $(CXXFLAGS) $^ -o $@
+
+# Benchmark
+$(BCH_BIN): bench/benchmark.cpp src/memfs.cpp
 	$(CXX) $(CXXFLAGS) $^ -o $@
 
 clean:
-	rm -f memfs_cli memfs_server $(OBJ)
+	rm -rf $(BIN_DIR)

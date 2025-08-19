@@ -22,6 +22,8 @@
 
 
 // send one line (with trailing \n)
+static size_t g_max_payload = 16 * 1024 * 1024; // default
+
 static bool send_line(int fd, const std::string& s) {
     std::string line = s + "\n";
     ssize_t n = send(fd, line.data(), line.size(), 0);
@@ -246,7 +248,17 @@ static std::atomic<bool> g_running(true);   // tells workers to keep running
 // WHY: Execute one command line against a MemFS and return reply lines.
 // NOTE: We detect EXIT here and still return the reply lines ("bye" or "OK persisted, bye").
 //       The client thread will decide to break if the original line started with "EXIT".
+static bool is_valid_filename(const std::string& name) {
+    if (name.empty()) return false;
+    if (name.size() > 255) return false;
+    if (name.find('/') != std::string::npos) return false;
+    if (name == "." || name == "..") return false;
+    if (name.find("..") != std::string::npos) return false;
+    return true;
+}
+
 static std::vector<std::string>
+
 execute_command(const std::string& line, MemFS& fs, const std::string& persist_file)
 {
     std::vector<std::string> out;
@@ -254,8 +266,11 @@ execute_command(const std::string& line, MemFS& fs, const std::string& persist_f
     std::string cmd; iss >> cmd;
 
     if (cmd == "CREATE") {
+
         std::string fn; bool any=false;
         while (iss >> fn) {
+            if (!is_valid_filename(fn)) { out.push_back("ERR invalid filename: " + fn); continue; }
+
             any = true;
             if (fs.create(fn)) out.push_back("OK file created: " + fn);
             else               out.push_back("ERR file exists: " + fn);
@@ -265,6 +280,12 @@ execute_command(const std::string& line, MemFS& fs, const std::string& persist_f
     else if (cmd == "WRITE") {
         std::string fn; iss >> fn;
         std::string payload; std::getline(iss, payload);
+        if (!is_valid_filename(fn)) { out.push_back("ERR invalid filename"); return out; }
+if (payload.size() > g_max_payload) {
+    out.push_back("ERR payload too large");
+    return out;
+}
+
         if (!payload.empty() && payload[0]==' ') payload.erase(0,1);
         if (fn.empty()) out.push_back("ERR usage: WRITE <file> <text>");
         else if (fs.write(fn, payload)) out.push_back("OK written to " + fn);
@@ -281,6 +302,8 @@ execute_command(const std::string& line, MemFS& fs, const std::string& persist_f
     }
     else if (cmd == "DELETE") {
         std::string fn; iss >> fn;
+        if (!is_valid_filename(fn)) { out.push_back("ERR invalid filename"); return out; }
+
         if (fn.empty()) out.push_back("ERR usage: DELETE <file>");
         else if (fs.remove(fn)) out.push_back("OK deleted " + fn);
         else out.push_back("ERR no such file: " + fn);
@@ -338,6 +361,8 @@ void worker_thread() {
 
 }
 
+size_t max_payload = 16 * 1024 * 1024;  // 16 MiB default
+
 
 
 int main(int argc, char** argv) {
@@ -361,6 +386,10 @@ int main(int argc, char** argv) {
         }
         else if (a == "--workers" && i + 1 < argc) {
     workers = std::max(0, std::atoi(argv[++i]));
+}
+else if (a == "--max-payload" && i + 1 < argc) {
+    long long v = std::atoll(argv[++i]);
+    if (v > 0) max_payload = static_cast<size_t>(v);
 }
 
 
@@ -397,9 +426,14 @@ for (int i = 0; i < workers; ++i) {                    // start N worker threads
 
     // std::cout << "memfs_server listening on 0.0.0.0:" << port
     //           << " (max clients = " << max_clients << ")\n";
+    // std::cout << "memfs_server listening on 0.0.0.0:" << port
+    //       << " (max clients = " << max_clients
+    //       << ", workers = " << workers << ")\n";
+
     std::cout << "memfs_server listening on 0.0.0.0:" << port
           << " (max clients = " << max_clients
-          << ", workers = " << workers << ")\n";
+          << ", workers = " << workers
+          << ", max-payload = " << max_payload << " bytes)\n";
 
 
     // accept loop: enforce max_clients, each client in a detached thread
